@@ -9,15 +9,10 @@ build/
 __pycache__/
 *.py[cod]
 
-# Temporary captures & local CSV logs
+# Local / temporary files
+PROGRESS.md
 serial_sample.txt
-logs/*.csv
 logs/*.tmp
-
-# Keep curated sample outputs & plot in version control
-!logs/pq_summary.png
-!logs/sample_pq_telemetry.csv
-!logs/sample_serial_capture.txt
 
 # OS / IDE clutter
 .DS_Store
