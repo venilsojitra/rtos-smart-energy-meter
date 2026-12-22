@@ -154,25 +154,27 @@ void taskDSP(void* pvParameters) {
 
 // Task 3: Local HMI + Serial JSON Telemetry (Core 0, Low Priority)
 void taskHMI(void* pvParameters) {
-  PowerMetrics m;
+  PowerMetrics m = {};
   bool lastBtn = HIGH;
   bool tripLatched = false;
   unsigned long lastDebounce = 0;
+  unsigned long lastTelemetry = 0;
 
   char cmdBuf[24];
   size_t cmdLen = 0;
 
   while (true) {
+    unsigned long now = millis();
+
     bool btn = digitalRead(PIN_BTN_MODE);
-    if (btn != lastBtn && (millis() - lastDebounce) > 150) {
-      lastDebounce = millis();
+    if (btn != lastBtn && (now - lastDebounce) > 150) {
+      lastDebounce = now;
       if (btn == LOW) {
         currentMode = static_cast<FaultMode>((static_cast<uint8_t>(currentMode) + 1) % 4);
       }
       lastBtn = btn;
     }
 
-    // Non-blocking Serial command parser (RESET, MODE 0..3)
     while (Serial.available() > 0) {
       char c = static_cast<char>(Serial.read());
       if (c == '\r') continue;
@@ -207,6 +209,9 @@ void taskHMI(void* pvParameters) {
       tripLatched = true;
     }
     m.trip = tripLatched;
+    if (m.trip) {
+      m.warn = false;
+    }
 
     digitalWrite(PIN_LED_OK,   (!m.trip && !m.warn) ? HIGH : LOW);
     digitalWrite(PIN_LED_WARN, m.warn ? HIGH : LOW);
@@ -215,18 +220,20 @@ void taskHMI(void* pvParameters) {
     else if (m.warn) tone(PIN_BUZZER, 1000, 100);
     else noTone(PIN_BUZZER);
 
-    // Update LCD
-    char line1[17], line2[17];
-    snprintf(line1, sizeof(line1), "V:%3.0f I:%4.1fA   ", m.vrms, m.irms);
-    snprintf(line2, sizeof(line2), "PF:%.2f T:%2.0f%% %s", m.pf, m.thd_i, m.trip ? "TRP" : (m.warn ? "WRN" : "OK "));
-    lcd.setCursor(0, 0); lcd.print(line1);
-    lcd.setCursor(0, 1); lcd.print(line2);
+    if (now - lastTelemetry >= 500) {
+      lastTelemetry = now;
 
-    // Stream JSON for Python dashboard
-    Serial.printf("{\"mode\":\"%s\",\"uptime_ms\":%lu,\"vrms\":%.2f,\"irms\":%.2f,\"p\":%.1f,\"q\":%.1f,\"s\":%.1f,\"pf\":%.3f,\"thd\":%.2f,\"h1\":%.2f,\"h3\":%.2f,\"h5\":%.2f,\"h7\":%.2f,\"trip\":%d,\"warn\":%d}\n",
-                  modeName(m.mode), millis(), m.vrms, m.irms, m.p_active, m.q_reactive, m.s_apparent, m.pf, m.thd_i, m.h1, m.h3, m.h5, m.h7, m.trip, m.warn);
+      char line1[17], line2[17];
+      snprintf(line1, sizeof(line1), "V:%3.0f I:%4.1fA   ", m.vrms, m.irms);
+      snprintf(line2, sizeof(line2), "PF:%.2f T:%2.0f%% %s", m.pf, m.thd_i, m.trip ? "TRP" : (m.warn ? "WRN" : "OK "));
+      lcd.setCursor(0, 0); lcd.print(line1);
+      lcd.setCursor(0, 1); lcd.print(line2);
 
-    vTaskDelay(pdMS_TO_TICKS(500));
+      Serial.printf("{\"mode\":\"%s\",\"uptime_ms\":%lu,\"vrms\":%.2f,\"irms\":%.2f,\"p\":%.1f,\"q\":%.1f,\"s\":%.1f,\"pf\":%.3f,\"thd\":%.2f,\"h1\":%.2f,\"h3\":%.2f,\"h5\":%.2f,\"h7\":%.2f,\"trip\":%d,\"warn\":%d}\n",
+                    modeName(m.mode), now, m.vrms, m.irms, m.p_active, m.q_reactive, m.s_apparent, m.pf, m.thd_i, m.h1, m.h3, m.h5, m.h7, m.trip, m.warn);
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
 
